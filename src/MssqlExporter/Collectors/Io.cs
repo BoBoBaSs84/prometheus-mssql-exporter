@@ -23,7 +23,7 @@ SELECT * FROM
 
     private const string IoStallSql = """
 SELECT
-cast(DB_Name(a.database_id) as varchar) as name,
+DB_NAME(a.database_id) AS name,
     max(io_stall_read_ms),
     max(io_stall_write_ms),
     max(io_stall),
