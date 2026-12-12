@@ -12,6 +12,7 @@ SELECT host_name AS [host_name]
 FROM [sys].[dm_exec_sessions] AS [des]
 LEFT JOIN [sys].[sysprocesses] AS [s]
 	ON [des].[session_id] = [s].[spid]
+	AND [s].[ecid] = 0
 WHERE [des].[is_user_process] = 1
 GROUP BY [host_name]
 	   , [s].[dbid];
@@ -25,7 +26,7 @@ GROUP BY [host_name]
             {
                 ["mssql_connections"] = new("Number of active connections", LabelNames: ["database", "state"]),
             },
-            "SELECT DB_NAME([sp].[dbid]), COUNT([sp].[spid]) FROM [sys].[sysprocesses] AS [sp] GROUP BY DB_NAME([sp].[dbid]);",
+            "SELECT DB_NAME([sp].[dbid]), COUNT([sp].[spid]) FROM [sys].[sysprocesses] AS [sp] WHERE [sp].[ecid] = 0 GROUP BY DB_NAME([sp].[dbid]);",
             (rows, gauges) =>
             {
                 foreach (var row in rows)
