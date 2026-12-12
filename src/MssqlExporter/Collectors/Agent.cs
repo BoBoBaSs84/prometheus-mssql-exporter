@@ -35,7 +35,9 @@ WHERE servicename LIKE 'SQL Server Agent%'
                 ["mssql_agent_job_last_duration_seconds"] = new("Duration of the last job run, in seconds", LabelNames: ["job"]),
                 ["mssql_agent_job_running"] = new("1 if the job is currently executing", LabelNames: ["job"]),
             },
-						"""
+            // agent_datetime() returns server local time; subtract the UTC offset for a Unix timestamp.
+            // shortcut: uses the current offset, so a run from before a DST change is off by one hour; upgrade if that matters for alerts.
+            """
 WITH [Activity]
 AS (
     SELECT [job_id]
@@ -47,7 +49,7 @@ AS (
 SELECT [sj].[name]
      , CAST([sj].[enabled] AS INT)
      , CASE WHEN [sjs].[last_run_outcome] IS NULL OR [sjs].[last_run_outcome] = 5 THEN -1 WHEN [sjs].[last_run_outcome] = 1 THEN 1 ELSE 0 END
-     , CASE WHEN [sjs].[last_run_date] = 0 THEN 0 ELSE ISNULL(DATEDIFF(SECOND, '19700101', [msdb].[dbo].[agent_datetime]([sjs].[last_run_date], [sjs].[last_run_time])), 0) END
+     , CASE WHEN [sjs].[last_run_date] = 0 THEN 0 ELSE ISNULL(DATEDIFF(SECOND, '19700101', [msdb].[dbo].[agent_datetime]([sjs].[last_run_date], [sjs].[last_run_time])) - DATEDIFF(SECOND, GETUTCDATE(), GETDATE()), 0) END
      , ISNULL(([sjs].[last_run_duration] / 10000) * 3600 + (([sjs].[last_run_duration] / 100) % 100) * 60 + ([sjs].[last_run_duration] % 100), 0)
      , CASE WHEN [a].[start_execution_date] IS NOT NULL AND [a].[stop_execution_date] IS NULL THEN 1 ELSE 0 END
 FROM [msdb].[dbo].[sysjobs] AS [sj]

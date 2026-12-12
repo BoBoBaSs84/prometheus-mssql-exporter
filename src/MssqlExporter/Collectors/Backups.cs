@@ -22,10 +22,12 @@ internal static class Backups
                     "Unix timestamp of the most recent backup of this type (0 = never)",
                     LabelNames: ["database", "type"]),
             },
+            // backup_finish_date is server local time; subtract the UTC offset for a Unix timestamp.
+            // shortcut: uses the current offset, so a backup from before a DST change is off by one hour; upgrade if that matters for alerts.
             """
 SELECT d.name, bt.[type],
   DATEDIFF(SECOND, MAX(b.backup_finish_date), GETDATE()),
-  DATEDIFF(SECOND, '19700101', MAX(b.backup_finish_date))
+  DATEDIFF(SECOND, '19700101', MAX(b.backup_finish_date)) - DATEDIFF(SECOND, GETUTCDATE(), GETDATE())
 FROM sys.databases d
 CROSS JOIN (VALUES ('D', 'full'), ('I', 'diff'), ('L', 'log')) AS bt(code, [type])
 LEFT JOIN msdb.dbo.backupset b ON b.database_name = d.name AND b.[type] = bt.code
