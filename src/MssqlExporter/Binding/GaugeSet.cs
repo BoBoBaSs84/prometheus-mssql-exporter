@@ -16,14 +16,15 @@ public sealed class GaugeSet
         foreach (var (key, spec) in specs)
         {
             string[] labelNames = [.. spec.LabelNames ?? []];
-            var gauge = factory.CreateGauge(spec.Name ?? key, spec.Help, new GaugeConfiguration { LabelNames = labelNames });
+            // Never-set unlabelled gauges would otherwise export 0 after a failed collector or SQL NULL.
+            var gauge = factory.CreateGauge(spec.Name ?? key, spec.Help, new GaugeConfiguration { LabelNames = labelNames, SuppressInitialValue = true });
             gauges.Add(key, (gauge, labelNames));
         }
     }
 
     public IEnumerable<string> Keys => gauges.Keys;
 
-    /// <summary>Sets an unlabelled gauge. A <c>null</c> value (SQL NULL) leaves the gauge untouched.</summary>
+    /// <summary>Sets an unlabelled gauge. A <c>null</c> value (SQL NULL) leaves the gauge unset, so it is not exported.</summary>
     public void Set(string key, double? value) => Set(key, value, []);
 
     /// <summary>Sets one labelled series. A <c>null</c> value (SQL NULL) leaves the series untouched.</summary>
