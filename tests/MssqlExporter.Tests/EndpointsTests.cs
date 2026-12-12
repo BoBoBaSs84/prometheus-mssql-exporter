@@ -106,9 +106,12 @@ public sealed class EndpointsTests
     public async Task MetricsKeepsScrapingWhenASingleCollectorFails()
     {
         var connectionsSql = Collectors.Collectors.All.Single(c => c.Name == "mssql_connections").Query;
+        var bufferManagerSql = Collectors.Collectors.All.Single(c => c.Name == "mssql_buffer_manager").Query;
         var runner = new FakeSqlRunner
         {
-            Query = sql => sql == "SELECT 1" ? [[1]] : sql == connectionsSql ? throw new InvalidOperationException("permission denied") : [],
+            Query = sql => sql == "SELECT 1" ? [[1]]
+                : sql == connectionsSql || sql == bufferManagerSql ? throw new InvalidOperationException("permission denied")
+                : [],
         };
         using var factory = Create(runner);
         using var client = factory.CreateClient();
@@ -122,6 +125,8 @@ public sealed class EndpointsTests
         StringAssert.Contains(text, "mssql_collector_success{collector=\"mssql_up\"} 1");
         StringAssert.Contains(text, "mssql_collector_success{collector=\"mssql_connections\"} 0");
         StringAssert.Contains(text, "mssql_collector_duration_seconds{collector=\"mssql_connections\"}");
+        StringAssert.Contains(text, "mssql_collector_success{collector=\"mssql_buffer_manager\"} 0");
+        Assert.DoesNotContain("\nmssql_page_life_expectancy ", text);
         Assert.AreEqual(1, runner.Disposed);
     }
 
