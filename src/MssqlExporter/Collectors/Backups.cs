@@ -24,15 +24,22 @@ internal static class Backups
             },
             // backup_finish_date is server local time; subtract the UTC offset for a Unix timestamp.
             // shortcut: uses the current offset, so a backup from before a DST change is off by one hour; upgrade if that matters for alerts.
+            // backupset is aggregated in a derived table so the history is read once per scrape instead of
+            // once per (database, type) join probe.
+            // shortcut: the derived table still reads all of backupset; purge the history regularly
+            // (msdb.dbo.sp_delete_backuphistory, see README) if the scrape starts hitting QUERY_TIMEOUT_MS.
             """
 SELECT d.name, bt.[type],
-  DATEDIFF(SECOND, MAX(b.backup_finish_date), GETDATE()),
-  DATEDIFF(SECOND, '19700101', MAX(b.backup_finish_date)) - DATEDIFF(SECOND, GETUTCDATE(), GETDATE())
+  DATEDIFF(SECOND, b.last_backup, GETDATE()),
+  DATEDIFF(SECOND, '19700101', b.last_backup) - DATEDIFF(SECOND, GETUTCDATE(), GETDATE())
 FROM sys.databases d
 CROSS JOIN (VALUES ('D', 'full'), ('I', 'diff'), ('L', 'log')) AS bt(code, [type])
-LEFT JOIN msdb.dbo.backupset b ON b.database_name = d.name AND b.[type] = bt.code
+LEFT JOIN (
+  SELECT database_name, [type], MAX(backup_finish_date) AS last_backup
+  FROM msdb.dbo.backupset
+  GROUP BY database_name, [type]
+) b ON b.database_name = d.name AND b.[type] = bt.code
 WHERE d.database_id <> 2
-GROUP BY d.name, bt.[type]
 """,
             (rows, gauges) =>
             {
