@@ -90,6 +90,8 @@ GRANT EXECUTE ON [dbo].[agent_datetime] TO [exporter];
 
 Collectors whose permissions are missing simply fail and are skipped (`mssql_collector_success{collector="..."} 0`); the rest of the scrape is unaffected.
 
+> The backup collector reads the whole of `msdb.dbo.backupset`. On instances that take frequent log backups and never purge the history, that table grows without bound and the collector eventually exceeds `QUERY_TIMEOUT_MS`. Purge it on a schedule, e.g. `EXEC msdb.dbo.sp_delete_backuphistory @oldest_date = …` as a weekly Agent job.
+
 The same statements live in [`tests/MssqlExporter.E2E.Tests/Sql/exporter-permissions.sql`](tests/MssqlExporter.E2E.Tests/Sql/exporter-permissions.sql) (with `__LOGIN__` / `__PASSWORD__` placeholders). The e2e suite provisions that exact login and asserts it loses no collector against `sa`, so this list is verified on every CI run.
 
 ### docker compose
