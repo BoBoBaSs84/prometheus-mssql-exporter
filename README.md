@@ -9,7 +9,7 @@
 
 Prometheus exporter for Microsoft SQL Server (MSSQL). A single .NET 10 process that, on each scrape of `/metrics`, opens a connection, runs each collector's query, and exposes the results as Prometheus gauges. Collectors live in `src/MssqlExporter/Collectors/` and each only _describes_ its gauges and SQL, so the same set can also be run per-target through the `/probe` endpoint.
 
-> Tested against the MSSQL **2019**, **2022** and **2025** Docker images from Microsoft. Other versions likely work but are not covered by CI.
+> Requires MSSQL **2016** or newer (the epoch queries use `DATEDIFF_BIG`). Tested against the MSSQL **2019**, **2022** and **2025** Docker images from Microsoft. Other versions likely work but are not covered by CI.
 
 The image is published for `linux/amd64` and `linux/arm64`.
 
@@ -36,6 +36,8 @@ Run `dotnet run --project src/MssqlExporter -- --print-metrics` (or `docker run 
 Unless `MSSQL_COLLECT_DEFAULT_METRICS=false`, the standard .NET runtime and process metrics (`process_*`, `dotnet_*`) are also exposed on `/metrics` (never on `/probe`).
 
 > Existing metrics keep their historical `_kb` units; metrics added in 2.1.0 use Prometheus base units (`_bytes`, `_seconds`) and the `_total` suffix for cumulative counters.
+
+> A gauge that is never set during a scrape — because its collector failed, or the query returned SQL NULL — is absent from the output rather than exported as `0`. Write alerting rules accordingly (`absent(mssql_page_life_expectancy)` rather than relying on a `0` sample).
 
 Please feel free to submit other interesting metrics to include.
 
@@ -85,7 +87,7 @@ For the backup, suspect-page and SQL Agent collectors the login also needs read 
 ```sql
 USE msdb;
 CREATE USER [exporter] FOR LOGIN [exporter];
-ALTER ROLE [db_datareader] ADD MEMBER [exporter];   -- backupset, suspect_pages, sysjobhistory, ...
+ALTER ROLE [db_datareader] ADD MEMBER [exporter];   -- backupset, suspect_pages, sysjobservers, ...
 ALTER ROLE [SQLAgentReaderRole] ADD MEMBER [exporter];   -- sysjobs / sysjobactivity (optional)
 GRANT EXECUTE ON [dbo].[agent_datetime] TO [exporter];
 ```

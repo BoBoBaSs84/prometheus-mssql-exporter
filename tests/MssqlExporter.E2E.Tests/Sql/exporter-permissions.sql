@@ -20,7 +20,7 @@ USE msdb;
 GO
 
 CREATE USER [__LOGIN__] FOR LOGIN [__LOGIN__];
-ALTER ROLE [db_datareader] ADD MEMBER [__LOGIN__];          -- backupset, suspect_pages, sysjobhistory, ...
+ALTER ROLE [db_datareader] ADD MEMBER [__LOGIN__];          -- backupset, suspect_pages, sysjobservers, ...
 ALTER ROLE [SQLAgentReaderRole] ADD MEMBER [__LOGIN__];     -- sysjobs / sysjobactivity
 GRANT EXECUTE ON [dbo].[agent_datetime] TO [__LOGIN__];     -- called by the mssql_agent_jobs query
 GO

@@ -1,5 +1,36 @@
 # Changelog
 
+## 4.0.0
+
+Bug-fix and hardening release on top of the C# rewrite. The only breaking change is in configuration: every exporter environment variable now carries the `MSSQL_` prefix.
+
+### Breaking changes
+
+- **All environment variables are prefixed `MSSQL_`:** `ENCRYPT`, `TRUST_SERVER_CERTIFICATE`, `COLLECT_DEFAULT_METRICS`, `CONNECT_TIMEOUT_MS`, `QUERY_TIMEOUT_MS` and `PROBE_ENABLED` become `MSSQL_ENCRYPT`, `MSSQL_TRUST_SERVER_CERTIFICATE`, `MSSQL_COLLECT_DEFAULT_METRICS`, `MSSQL_CONNECT_TIMEOUT_MS`, `MSSQL_QUERY_TIMEOUT_MS` and `MSSQL_PROBE_ENABLED`; `EXPOSE` becomes `MSSQL_EXPOSE_PORT` (not `MSSQL_EXPOSE`). The unprefixed names are no longer read. `Logging__*` is unchanged.
+- **Unparseable configuration is fatal:** a bad value exits with code 1 instead of silently falling back to the default, and booleans accept only `true`/`false`/`1`/`0`.
+- **SQL Server 2016 or newer is required.** The epoch queries use `DATEDIFF_BIG`.
+- **Unset gauges are absent instead of `0`.** Gauges are created with `SuppressInitialValue`, so a failed collector or a SQL NULL no longer exports a `0` sample. Alerts written as `mssql_page_life_expectancy < 300` fired on every failed scrape before; they now need an `absent()` rule of their own.
+- **`/metrics` error body matches `/probe`.** On a failed connection `/metrics` returns `mssql_up 0` plus `mssql_scrape_duration_seconds` and HELP/TYPE headers with no samples, where it previously returned a smaller body.
+
+### Fixed
+
+- **Epoch timestamps overflow after 2038-01-19** (#79): `DATEDIFF` returns `int`, so `mssql_instance_local_time`, the backup timestamps and `mssql_agent_job_last_run_timestamp` would stop being reported. Now `DATEDIFF_BIG`.
+- **Backup and Agent job timestamps were server local time** (#73): `backup_finish_date` and `msdb.dbo.agent_datetime()` are local; the current UTC offset is now subtracted. A run from before a DST change can still be off by one hour.
+- **Buffer manager counters were missing on named instances** (#74): `object_name` is prefixed `MSSQL$<INSTANCE>` there, so the exact `'SQLServer:Buffer Manager'` filter matched nothing. Matched as `'%:Buffer Manager%'` now.
+- **`mssql_io_stall` truncated database names** (#75): a `CAST` to `varchar` without a length is `varchar(30)`, so databases sharing their first 30 characters collided under one label. Uses `DB_NAME()` (`nvarchar(128)`).
+- **Parallel queries inflated connection counts** (#76): `sys.sysprocesses` has one row per execution context. `mssql_connections` and `mssql_client_connections` now filter on `ecid = 0`.
+- **Agent job state read from `msdb.dbo.sysjobservers`** instead of scanning `sysjobhistory`: cheaper, and `last_run_outcome = 5` (unknown) is reported as `-1` like a job that has never run. A job that has never run reports timestamp `0`.
+- Log entries built from request input are sanitised (CodeQL "log entries created from user input").
+- `Microsoft.Bcl.Cryptography` is pinned to 10.0.16 to resolve the NU1903 advisory (GHSA-jhxf-6qff-p2jg) pulled in transitively; `CentralPackageTransitivePinningEnabled` carries the pin to every project.
+
+### Changed
+
+- **Backup history is aggregated before the join** (#78): `msdb.dbo.backupset` is grouped in a derived table, so it is read once per scrape instead of probed per (database, backup type) pair. Row shape and the `-1`/`0` "never backed up" values are unchanged. The table is still read in full — the README now recommends a scheduled `sp_delete_backuphistory`.
+- `ExporterOptions.From`/`ParseBool`/`ParseInt` are replaced by a `BB84.SourceGenerators` `[GenerateEnvironmentVariables("MSSQL")]` reader generated from the property names (#90).
+- `/metrics` and `/probe` share one `Endpoints.ScrapeAndWriteAsync` path (#77); `ExportOnlyUpAsync` and `Collectors.Up` are gone, so an error-path fix no longer has to be made twice.
+- `Microsoft.Data.SqlClient` 7.1.1 → 8.0.0, `Testcontainers.MsSql` 4.16.0 → 4.17.0, .NET SDK 10.0.100 → 10.0.405.
+- Test projects migrated to `MSTest.Sdk` on the Microsoft Testing Platform; CI workflows and Dependabot standardised (grouped weekly updates, TRX reporting).
+
 ## 3.0.0
 
 The exporter is rewritten in C# on .NET 10. Metric names, help text, label names and the SQL are unchanged: a Prometheus server cannot tell the two exporters apart, apart from the runtime metrics and the breaking changes below.
