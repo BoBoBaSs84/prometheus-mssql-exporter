@@ -30,6 +30,61 @@ public static partial class Endpoints
     private static async Task HandleMetricsAsync(HttpContext context, ExporterOptions options, Scraper scraper, ILoggerFactory loggerFactory)
     {
         var log = loggerFactory.CreateLogger("App");
+        log.LogDebug("Received /metrics request");
+
+        var scraped = await ScrapeAndWriteAsync(
+            context,
+            scraper,
+            options,
+            options.BuildConnectionString(),
+            options.CollectDefaultMetrics,
+            message => log.LogError("Failed to scrape SQL Server: {Message}", message));
+
+        if (scraped)
+        {
+            log.LogDebug("Successfully processed /metrics request");
+        }
+    }
+
+    private static async Task HandleProbeAsync(HttpContext context, ExporterOptions options, Scraper scraper, ILoggerFactory loggerFactory)
+    {
+        var log = loggerFactory.CreateLogger("App");
+
+        var target = context.Request.Query["target"].ToString();
+        if (!TargetPattern().IsMatch(target))
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            context.Response.ContentType = "text/plain; charset=utf-8";
+            await context.Response.WriteAsync("missing or invalid ?target=host[:port]", context.RequestAborted);
+            return;
+        }
+
+        var (host, port) = SplitTarget(target);
+        log.LogDebug("Received /probe request for {Target}", SanitizeForLog(target));
+
+        await ScrapeAndWriteAsync(
+            context,
+            scraper,
+            options,
+            options.BuildConnectionString(host, port),
+            includeDefaultMetrics: false,
+            message => log.LogError("Failed to probe {Target}: {Message}", SanitizeForLog(target), message));
+    }
+
+    /// <summary>
+    /// The scrape path shared by <c>/metrics</c> and <c>/probe</c>: bind every collector to a throwaway
+    /// registry, scrape, export. A failed connection is reported as <c>mssql_up 0</c> plus the
+    /// <c>X-Error</c> header; the other families stay unset, so they export no samples.
+    /// </summary>
+    /// <returns><c>true</c> when the scrape completed, <c>false</c> on a failed connection or a cancelled request.</returns>
+    private static async Task<bool> ScrapeAndWriteAsync(
+        HttpContext context,
+        Scraper scraper,
+        ExporterOptions options,
+        string connectionString,
+        bool includeDefaultMetrics,
+        Action<string> logFailure)
+    {
         var cancellationToken = context.RequestAborted;
 
         // A fresh registry per scrape, so a dropped database stops being reported on the next scrape.
@@ -37,64 +92,26 @@ public static partial class Endpoints
         var entries = MetricsBinder.BuildEntries(registry);
         var meta = MetricsBinder.BuildMeta(registry);
 
+        var scraped = true;
         try
         {
-            log.LogDebug("Received /metrics request");
-            await scraper.ScrapeAsync(options.BuildConnectionString(), entries, meta, options.QueryTimeoutMs, cancellationToken);
+            await scraper.ScrapeAsync(connectionString, entries, meta, options.QueryTimeoutMs, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return;
+            return false;
         }
         catch (Exception ex)
         {
-            log.LogError("Failed to scrape SQL Server: {Message}", ex.Message);
-            context.Response.Headers["X-Error"] = SanitizeHeader(ex.Message);
-            await WriteAsync(context, await ExportOnlyUpAsync(0));
-            return;
-        }
-
-        var registries = options.CollectDefaultMetrics ? new[] { registry, Metrics.DefaultRegistry } : [registry];
-        await WriteAsync(context, await ExportAsync(registries));
-        log.LogDebug("Successfully processed /metrics request");
-    }
-
-    private static async Task HandleProbeAsync(HttpContext context, ExporterOptions options, Scraper scraper, ILoggerFactory loggerFactory)
-    {
-        var log = loggerFactory.CreateLogger("App");
-        var cancellationToken = context.RequestAborted;
-
-        var target = context.Request.Query["target"].ToString();
-        if (!TargetPattern().IsMatch(target))
-        {
-            context.Response.StatusCode = StatusCodes.Status400BadRequest;
-            context.Response.ContentType = "text/plain; charset=utf-8";
-            await context.Response.WriteAsync("missing or invalid ?target=host[:port]", cancellationToken);
-            return;
-        }
-
-        var (host, port) = SplitTarget(target);
-        var registry = Metrics.NewCustomRegistry();
-        var entries = MetricsBinder.BuildEntries(registry);
-        var meta = MetricsBinder.BuildMeta(registry);
-
-        try
-        {
-            log.LogDebug("Received /probe request for {Target}", SanitizeForLog(target));
-            await scraper.ScrapeAsync(options.BuildConnectionString(host, port), entries, meta, options.QueryTimeoutMs, cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return;
-        }
-        catch (Exception ex)
-        {
-            log.LogError("Failed to probe {Target}: {Message}", SanitizeForLog(target), ex.Message);
+            scraped = false;
+            logFailure(ex.Message);
             entries.Single(e => e.Name == "mssql_up").Gauges.Set("mssql_up", 0);
             context.Response.Headers["X-Error"] = SanitizeHeader(ex.Message);
         }
 
-        await WriteAsync(context, await ExportAsync(registry));
+        var registries = includeDefaultMetrics ? new[] { registry, Metrics.DefaultRegistry } : [registry];
+        await WriteAsync(context, await ExportAsync(registries));
+        return scraped;
     }
 
     private const string ExpositionContentType = "text/plain; version=0.0.4; charset=utf-8";
@@ -110,14 +127,6 @@ public static partial class Endpoints
     {
         var singleLine = Regex.Replace(value, @"[\r\n]+", " ");
         return new string([.. singleLine.Select(c => c is >= ' ' and <= '~' ? c : '?')]);
-    }
-
-    private static async Task<string> ExportOnlyUpAsync(double value)
-    {
-        var registry = Metrics.NewCustomRegistry();
-        var up = MetricsBinder.BuildEntries(registry, [Collectors.Collectors.Up]).Single();
-        up.Gauges.Set("mssql_up", value);
-        return await ExportAsync(registry);
     }
 
     private static async Task<string> ExportAsync(params CollectorRegistry[] registries)
