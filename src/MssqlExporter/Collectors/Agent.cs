@@ -49,7 +49,7 @@ AS (
 SELECT [sj].[name]
      , CAST([sj].[enabled] AS INT)
      , CASE WHEN [sjs].[last_run_outcome] IS NULL OR [sjs].[last_run_outcome] = 5 THEN -1 WHEN [sjs].[last_run_outcome] = 1 THEN 1 ELSE 0 END
-     , CASE WHEN [sjs].[last_run_date] = 0 THEN 0 ELSE ISNULL(DATEDIFF(SECOND, '19700101', [msdb].[dbo].[agent_datetime]([sjs].[last_run_date], [sjs].[last_run_time])) - DATEDIFF(SECOND, GETUTCDATE(), GETDATE()), 0) END
+     , CASE WHEN [sjs].[last_run_date] = 0 THEN 0 ELSE ISNULL(DATEDIFF_BIG(SECOND, '19700101', [msdb].[dbo].[agent_datetime]([sjs].[last_run_date], [sjs].[last_run_time])) - DATEDIFF(SECOND, GETUTCDATE(), GETDATE()), 0) END
      , ISNULL(([sjs].[last_run_duration] / 10000) * 3600 + (([sjs].[last_run_duration] / 100) % 100) * 60 + ([sjs].[last_run_duration] % 100), 0)
      , CASE WHEN [a].[start_execution_date] IS NOT NULL AND [a].[stop_execution_date] IS NULL THEN 1 ELSE 0 END
 FROM [msdb].[dbo].[sysjobs] AS [sj]
