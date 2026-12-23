@@ -17,8 +17,6 @@
     </PackageReference>
     <PackageReference Include="Microsoft.Data.SqlClient" />
     <PackageReference Include="prometheus-net.AspNetCore" />
-    <!-- Pin: Microsoft.Data.SqlClient pulls in a vulnerable 9.0.x transitively (NU1902/NU1903). -->
-    <PackageReference Include="System.Security.Cryptography.Pkcs" />
   </ItemGroup>
 
 </Project>
