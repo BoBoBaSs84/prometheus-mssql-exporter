@@ -32,14 +32,18 @@ public static partial class Endpoints
         var log = loggerFactory.CreateLogger("App");
         log.LogDebug("Received /metrics request");
 
-        await ScrapeAndWriteAsync(
+        var scraped = await ScrapeAndWriteAsync(
             context,
             scraper,
             options,
-            log,
             options.BuildConnectionString(),
             options.CollectDefaultMetrics,
             message => log.LogError("Failed to scrape SQL Server: {Message}", message));
+
+        if (scraped)
+        {
+            log.LogDebug("Successfully processed /metrics request");
+        }
     }
 
     private static async Task HandleProbeAsync(HttpContext context, ExporterOptions options, Scraper scraper, ILoggerFactory loggerFactory)
@@ -62,7 +66,6 @@ public static partial class Endpoints
             context,
             scraper,
             options,
-            log,
             options.BuildConnectionString(host, port),
             includeDefaultMetrics: false,
             message => log.LogError("Failed to probe {Target}: {Message}", SanitizeForLog(target), message));
@@ -73,11 +76,11 @@ public static partial class Endpoints
     /// registry, scrape, export. A failed connection is reported as <c>mssql_up 0</c> plus the
     /// <c>X-Error</c> header; the other families stay unset, so they export no samples.
     /// </summary>
-    private static async Task ScrapeAndWriteAsync(
+    /// <returns><c>true</c> when the scrape completed, <c>false</c> on a failed connection or a cancelled request.</returns>
+    private static async Task<bool> ScrapeAndWriteAsync(
         HttpContext context,
         Scraper scraper,
         ExporterOptions options,
-        ILogger log,
         string connectionString,
         bool includeDefaultMetrics,
         Action<string> logFailure)
@@ -89,16 +92,18 @@ public static partial class Endpoints
         var entries = MetricsBinder.BuildEntries(registry);
         var meta = MetricsBinder.BuildMeta(registry);
 
+        var scraped = true;
         try
         {
             await scraper.ScrapeAsync(connectionString, entries, meta, options.QueryTimeoutMs, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return;
+            return false;
         }
         catch (Exception ex)
         {
+            scraped = false;
             logFailure(ex.Message);
             entries.Single(e => e.Name == "mssql_up").Gauges.Set("mssql_up", 0);
             context.Response.Headers["X-Error"] = SanitizeHeader(ex.Message);
@@ -106,7 +111,7 @@ public static partial class Endpoints
 
         var registries = includeDefaultMetrics ? new[] { registry, Metrics.DefaultRegistry } : [registry];
         await WriteAsync(context, await ExportAsync(registries));
-        log.LogDebug("Successfully processed {Path} request", context.Request.Path);
+        return scraped;
     }
 
     private const string ExpositionContentType = "text/plain; version=0.0.4; charset=utf-8";
