@@ -28,7 +28,7 @@ internal static class Instance
         new(
             "mssql_instance_local_time",
             new Dictionary<string, GaugeSpec> { ["mssql_instance_local_time"] = new("Number of seconds since epoch on local instance") },
-            "SELECT DATEDIFF(SECOND, '19700101', GETUTCDATE()) AS [instance_local_time];",
+            "SELECT DATEDIFF_BIG(SECOND, '19700101', GETUTCDATE()) AS [instance_local_time];",
             (rows, gauges) => gauges.Set("mssql_instance_local_time", CollectorUtil.AsDouble(rows[0][0]))),
     ];
 }

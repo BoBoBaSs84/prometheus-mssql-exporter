@@ -31,7 +31,7 @@ internal static class Backups
             """
 SELECT d.name, bt.[type],
   DATEDIFF(SECOND, b.last_backup, GETDATE()),
-  DATEDIFF(SECOND, '19700101', b.last_backup) - DATEDIFF(SECOND, GETUTCDATE(), GETDATE())
+  DATEDIFF_BIG(SECOND, '19700101', b.last_backup) - DATEDIFF(SECOND, GETUTCDATE(), GETDATE())
 FROM sys.databases d
 CROSS JOIN (VALUES ('D', 'full'), ('I', 'diff'), ('L', 'log')) AS bt(code, [type])
 LEFT JOIN (

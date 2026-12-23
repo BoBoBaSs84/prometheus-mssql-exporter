@@ -13,7 +13,7 @@ internal static class Rows
         // instance
         ["mssql_up"] = [R(1)],
         ["mssql_product_version"] = [R("15.0.2000.5")],
-        ["mssql_instance_local_time"] = [R(1_700_000_000)],
+        ["mssql_instance_local_time"] = [R(1_700_000_000L)],
 
         // connections
         ["mssql_connections"] = [R("master", 5), R("tempdb", 2)],
@@ -83,7 +83,7 @@ internal static class Rows
         ["mssql_configuration"] = [R("max degree of parallelism", 0), R("cost threshold for parallelism", 5)],
 
         // backups
-        ["mssql_backups"] = [R("master", "full", 3600, 1_699_996_400), R("master", "diff", null, null), R("master", "log", null, null)],
+        ["mssql_backups"] = [R("master", "full", 3600, 1_699_996_400L), R("master", "diff", null, null), R("master", "log", null, null)],
 
         // availability
         ["mssql_database_properties"] = [R("master", 3, 0, 0, 0, 2), R("model", 1, 0, 0, 0, 2)],
@@ -96,6 +96,6 @@ internal static class Rows
 
         // agent
         ["mssql_agent_up"] = [R(1)],
-        ["mssql_agent_jobs"] = [R("Nightly Backup", 1, 1, 1_699_990_000, 125, 0)],
+        ["mssql_agent_jobs"] = [R("Nightly Backup", 1, 1, 1_699_990_000L, 125, 0)],
     };
 }
