@@ -32,6 +32,6 @@ USER $APP_UID
 EXPOSE 4000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -q -O /dev/null "http://localhost:${EXPOSE:-4000}/healthz" || exit 1
+  CMD wget -q -O /dev/null "http://localhost:${MSSQL_EXPOSE_PORT:-4000}/healthz" || exit 1
 
 ENTRYPOINT ["dotnet", "MssqlExporter.dll"]

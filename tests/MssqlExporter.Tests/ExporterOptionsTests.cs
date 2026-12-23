@@ -12,13 +12,15 @@ public sealed class ExporterOptionsTests
         ["MSSQL_PASSWORD"] = "pw",
     };
 
-    private static ExporterOptions Load(Dictionary<string, string?> env) => ExporterOptions.From(key => env.GetValueOrDefault(key));
+    private static ExporterOptions Load(Dictionary<string, string?> env) => ExporterOptions.Read(key => env.GetValueOrDefault(key));
 
     [TestMethod]
     public void ListsEveryMissingRequiredVariable()
     {
         var ex = Assert.ThrowsExactly<InvalidOperationException>(() => Load([]));
-        StringAssert.Contains(ex.Message, "MSSQL_SERVER, MSSQL_USER, MSSQL_PASSWORD");
+        Assert.Contains("MSSQL_SERVER", ex.Message);
+        Assert.Contains("MSSQL_USER", ex.Message);
+        Assert.Contains("MSSQL_PASSWORD", ex.Message);
     }
 
     [TestMethod]
@@ -27,7 +29,7 @@ public sealed class ExporterOptionsTests
         var env = Base();
         env.Remove("MSSQL_PASSWORD");
         var ex = Assert.ThrowsExactly<InvalidOperationException>(() => Load(env));
-        StringAssert.Contains(ex.Message, "MSSQL_PASSWORD");
+        Assert.Contains("MSSQL_PASSWORD", ex.Message);
         Assert.DoesNotContain("MSSQL_USER", ex.Message);
     }
 
@@ -37,7 +39,7 @@ public sealed class ExporterOptionsTests
         var env = Base();
         env["MSSQL_USER"] = "";
         var ex = Assert.ThrowsExactly<InvalidOperationException>(() => Load(env));
-        StringAssert.Contains(ex.Message, "MSSQL_USER");
+        Assert.Contains("MSSQL_USER", ex.Message);
     }
 
     [TestMethod]
@@ -68,13 +70,13 @@ public sealed class ExporterOptionsTests
     {
         var env = Base();
         env["MSSQL_PORT"] = "1444";
-        env["EXPOSE"] = "9000";
-        env["ENCRYPT"] = "false";
-        env["TRUST_SERVER_CERTIFICATE"] = "0";
-        env["COLLECT_DEFAULT_METRICS"] = "false";
-        env["PROBE_ENABLED"] = "false";
-        env["CONNECT_TIMEOUT_MS"] = "5000";
-        env["QUERY_TIMEOUT_MS"] = "1500";
+        env["MSSQL_EXPOSE_PORT"] = "9000";
+        env["MSSQL_ENCRYPT"] = "false";
+        env["MSSQL_TRUST_SERVER_CERTIFICATE"] = "0";
+        env["MSSQL_COLLECT_DEFAULT_METRICS"] = "false";
+        env["MSSQL_PROBE_ENABLED"] = "false";
+        env["MSSQL_CONNECT_TIMEOUT_MS"] = "5000";
+        env["MSSQL_QUERY_TIMEOUT_MS"] = "1500";
 
         var options = Load(env);
         Assert.AreEqual(1444, options.Port);
@@ -88,42 +90,20 @@ public sealed class ExporterOptionsTests
     }
 
     [TestMethod]
-    public void FallsBackToDefaultWhenNumericVariableIsNotANumber()
+    public void ThrowsInvalidOperationExceptionWhenNumericVariableIsNotANumber()
     {
         var env = Base();
         env["MSSQL_PORT"] = "nope";
-        Assert.AreEqual(1433, Load(env).Port);
+        Assert.ThrowsExactly<InvalidOperationException>(() => Load(env));
     }
-
-    [TestMethod]
-    [DataRow("true", false, true)]
-    [DataRow("1", false, true)]
-    [DataRow("false", true, false)]
-    [DataRow("0", true, false)]
-    [DataRow("yes", true, false)]
-    [DataRow("", true, true)]
-    [DataRow(null, false, false)]
-    public void ParseBoolMatchesNodeSemantics(string? value, bool fallback, bool expected) =>
-        Assert.AreEqual(expected, ExporterOptions.ParseBool(value, fallback));
-
-    [TestMethod]
-    [DataRow("1444", 1444)]
-    [DataRow("12ab", 12)]
-    [DataRow(" 7", 7)]
-    [DataRow("-3", -3)]
-    [DataRow("nope", 99)]
-    [DataRow("", 99)]
-    [DataRow(null, 99)]
-    public void ParseIntMatchesNodeParseInt(string? value, int expected) =>
-        Assert.AreEqual(expected, ExporterOptions.ParseInt(value, 99));
 
     [TestMethod]
     public void BuildsConnectionString()
     {
         var env = Base();
         env["MSSQL_PORT"] = "1444";
-        env["CONNECT_TIMEOUT_MS"] = "1500";
-        env["ENCRYPT"] = "false";
+        env["MSSQL_CONNECT_TIMEOUT_MS"] = "1500";
+        env["MSSQL_ENCRYPT"] = "false";
 
         var builder = new SqlConnectionStringBuilder(Load(env).BuildConnectionString());
         Assert.AreEqual("db,1444", builder.DataSource);

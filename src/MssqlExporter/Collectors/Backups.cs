@@ -27,7 +27,7 @@ internal static class Backups
             // backupset is aggregated in a derived table so the history is read once per scrape instead of
             // once per (database, type) join probe.
             // shortcut: the derived table still reads all of backupset; purge the history regularly
-            // (msdb.dbo.sp_delete_backuphistory, see README) if the scrape starts hitting QUERY_TIMEOUT_MS.
+            // (msdb.dbo.sp_delete_backuphistory, see README) if the scrape starts hitting MSSQL_QUERY_TIMEOUT_MS.
             """
 SELECT d.name, bt.[type],
   DATEDIFF(SECOND, b.last_backup, GETDATE()),
