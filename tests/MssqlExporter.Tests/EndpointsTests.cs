@@ -98,8 +98,10 @@ public sealed class EndpointsTests
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
         Assert.AreEqual("connect refused second line", response.Headers.GetValues("X-Error").Single());
         StringAssert.Contains(text, "mssql_up 0");
-        Assert.DoesNotContain("mssql_scrape_duration_seconds", text);
-        Assert.DoesNotContain("mssql_connections", text);
+        // The shared scrape path still exports the meta gauges, but no collector samples.
+        StringAssert.Contains(text, "mssql_scrape_duration_seconds ");
+        Assert.DoesNotContain("mssql_connections{", text);
+        Assert.DoesNotContain("mssql_collector_success{", text);
     }
 
     [TestMethod]
