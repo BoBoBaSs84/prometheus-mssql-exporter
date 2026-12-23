@@ -33,7 +33,7 @@ Run `dotnet run --project src/MssqlExporter -- --print-metrics` (or `docker run 
 - **SQL Agent** (emitted only when Agent/jobs exist) — `mssql_agent_up`, `mssql_agent_job_enabled{job}`, `mssql_agent_job_last_run_success{job}`, `mssql_agent_job_last_run_timestamp{job}`, `mssql_agent_job_last_duration_seconds{job}`, `mssql_agent_job_running{job}`
 - **Scrape quality** — `mssql_scrape_duration_seconds`, `mssql_collector_duration_seconds{collector}`, `mssql_collector_success{collector}`
 
-Unless `COLLECT_DEFAULT_METRICS=false`, the standard .NET runtime and process metrics (`process_*`, `dotnet_*`) are also exposed on `/metrics` (never on `/probe`).
+Unless `MSSQL_COLLECT_DEFAULT_METRICS=false`, the standard .NET runtime and process metrics (`process_*`, `dotnet_*`) are also exposed on `/metrics` (never on `/probe`).
 
 > Existing metrics keep their historical `_kb` units; metrics added in 2.1.0 use Prometheus base units (`_bytes`, `_seconds`) and the `_total` suffix for cumulative counters.
 
@@ -52,22 +52,24 @@ The container exposes port 4000. Endpoints: `/metrics` (the configured instance;
 
 All configuration is via environment variables:
 
-| Variable                        | Required | Default       | Description                                                                                                                                                            |
-| ------------------------------- | -------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MSSQL_SERVER`                  | yes      | —             | Server IP or DNS name                                                                                                                                                  |
-| `MSSQL_USER`                    | yes      | —             | Login used to connect                                                                                                                                                  |
-| `MSSQL_PASSWORD`                | yes      | —             | Login password                                                                                                                                                         |
-| `MSSQL_PORT`                    | no       | `1433`        | SQL Server TCP port                                                                                                                                                    |
-| `ENCRYPT`                       | no       | `true`        | [`Encrypt`](https://learn.microsoft.com/en-us/dotnet/api/microsoft.data.sqlclient.sqlconnectionstringbuilder.encrypt) connection setting                               |
-| `TRUST_SERVER_CERTIFICATE`      | no       | `true`        | [`TrustServerCertificate`](https://learn.microsoft.com/en-us/dotnet/api/microsoft.data.sqlclient.sqlconnectionstringbuilder.trustservercertificate) connection setting |
-| `EXPOSE`                        | no       | `4000`        | Port the exporter's web server listens on                                                                                                                              |
-| `COLLECT_DEFAULT_METRICS`       | no       | `true`        | Also expose the .NET runtime/process metrics                                                                                                                           |
-| `CONNECT_TIMEOUT_MS`            | no       | `15000`       | Connection timeout, rounded up to whole seconds                                                                                                                        |
-| `QUERY_TIMEOUT_MS`              | no       | `30000`       | Per-collector query timeout, rounded up to whole seconds — a slow collector is abandoned and skipped, the rest of the scrape still returns                             |
-| `PROBE_ENABLED`                 | no       | `true`        | Serve the `/probe` multi-target endpoint                                                                                                                               |
-| `Logging__LogLevel__<Category>` | no       | `Information` | Standard ASP.NET Core log level per category: `App`, `Db`, `Metrics` (e.g. `Logging__LogLevel__App=Debug`)                                                             |
+| Variable                         | Required | Default       | Description                                                                                                                                                            |
+| -------------------------------- | -------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MSSQL_SERVER`                   | yes      | —             | Server IP or DNS name                                                                                                                                                  |
+| `MSSQL_USER`                     | yes      | —             | Login used to connect                                                                                                                                                  |
+| `MSSQL_PASSWORD`                 | yes      | —             | Login password                                                                                                                                                         |
+| `MSSQL_PORT`                     | no       | `1433`        | SQL Server TCP port                                                                                                                                                    |
+| `MSSQL_ENCRYPT`                  | no       | `true`        | [`Encrypt`](https://learn.microsoft.com/en-us/dotnet/api/microsoft.data.sqlclient.sqlconnectionstringbuilder.encrypt) connection setting                               |
+| `MSSQL_TRUST_SERVER_CERTIFICATE` | no       | `true`        | [`TrustServerCertificate`](https://learn.microsoft.com/en-us/dotnet/api/microsoft.data.sqlclient.sqlconnectionstringbuilder.trustservercertificate) connection setting |
+| `MSSQL_EXPOSE_PORT`              | no       | `4000`        | Port the exporter's web server listens on                                                                                                                              |
+| `MSSQL_COLLECT_DEFAULT_METRICS`  | no       | `true`        | Also expose the .NET runtime/process metrics                                                                                                                           |
+| `MSSQL_CONNECT_TIMEOUT_MS`       | no       | `15000`       | Connection timeout, rounded up to whole seconds                                                                                                                        |
+| `MSSQL_QUERY_TIMEOUT_MS`         | no       | `30000`       | Per-collector query timeout, rounded up to whole seconds — a slow collector is abandoned and skipped, the rest of the scrape still returns                             |
+| `MSSQL_PROBE_ENABLED`            | no       | `true`        | Serve the `/probe` multi-target endpoint                                                                                                                               |
+| `Logging__LogLevel__<Category>`  | no       | `Information` | Standard ASP.NET Core log level per category: `App`, `Db`, `Metrics` (e.g. `Logging__LogLevel__App=Debug`)                                                             |
 
-> The generic `USERNAME` and `PASSWORD` variables were replaced by `MSSQL_USER` / `MSSQL_PASSWORD` (and `SERVER`/`PORT` by `MSSQL_SERVER`/`MSSQL_PORT`): Windows always defines `USERNAME`, which would silently authenticate as the wrong user. The old names are no longer read.
+> Every exporter variable is prefixed `MSSQL_` (all but `Logging__*`), and the options are read by a source generator from the property names of `ExporterOptions`. The unprefixed `ENCRYPT`, `TRUST_SERVER_CERTIFICATE`, `COLLECT_DEFAULT_METRICS`, `CONNECT_TIMEOUT_MS`, `QUERY_TIMEOUT_MS` and `PROBE_ENABLED` are no longer read; note that `EXPOSE` became `MSSQL_EXPOSE_PORT`, not `MSSQL_EXPOSE`. The generic `USERNAME`/`PASSWORD`/`SERVER`/`PORT` names are not read either: Windows always defines `USERNAME`, which would silently authenticate as the wrong user.
+
+> A value that does not parse is fatal — the exporter lists every offending variable on stderr and exits with code 1 instead of falling back to the default. Booleans accept `true`, `false`, `1` and `0` (case-insensitive); anything else is an error. A required variable set to whitespace counts as missing.
 
 ### Required permissions
 
@@ -90,7 +92,7 @@ GRANT EXECUTE ON [dbo].[agent_datetime] TO [exporter];
 
 Collectors whose permissions are missing simply fail and are skipped (`mssql_collector_success{collector="..."} 0`); the rest of the scrape is unaffected.
 
-> The backup collector reads the whole of `msdb.dbo.backupset`. On instances that take frequent log backups and never purge the history, that table grows without bound and the collector eventually exceeds `QUERY_TIMEOUT_MS`. Purge it on a schedule, e.g. `EXEC msdb.dbo.sp_delete_backuphistory @oldest_date = …` as a weekly Agent job.
+> The backup collector reads the whole of `msdb.dbo.backupset`. On instances that take frequent log backups and never purge the history, that table grows without bound and the collector eventually exceeds `MSSQL_QUERY_TIMEOUT_MS`. Purge it on a schedule, e.g. `EXEC msdb.dbo.sp_delete_backuphistory @oldest_date = …` as a weekly Agent job.
 
 The same statements live in [`tests/MssqlExporter.E2E.Tests/Sql/exporter-permissions.sql`](tests/MssqlExporter.E2E.Tests/Sql/exporter-permissions.sql) (with `__LOGIN__` / `__PASSWORD__` placeholders). The e2e suite provisions that exact login and asserts it loses no collector against `sa`, so this list is verified on every CI run.
 
@@ -123,7 +125,7 @@ scrape_configs:
 `GET /probe?target=host[:port]` connects to `host` using the exporter's configured credentials
 and returns that instance's metrics on an isolated registry (concurrent probes for different
 targets do not interfere). `MSSQL_SERVER`/`MSSQL_PORT` still have to be set for startup — point them at any
-one reachable instance, or a dummy. Set `PROBE_ENABLED=false` to disable the endpoint.
+one reachable instance, or a dummy. Set `MSSQL_PROBE_ENABLED=false` to disable the endpoint.
 
 ```yaml
 scrape_configs:
